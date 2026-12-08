@@ -1,0 +1,33 @@
+# PianoBuddy – piano lessons on the iPad for a Yamaha PSR-E383
+
+No cable needed: the iPad listens to the keyboard through its microphone.
+
+## Put it on the iPad (once, about 5 minutes)
+The microphone and offline mode only work from an https address, so the files go on GitHub Pages.
+1. On github.com create a new **public** repository named `PianoBuddy`.
+2. **Add file → Upload files**: drag in everything from this folder (the `tests` folder is not needed). Commit.
+3. **Settings → Pages →** Deploy from a branch, `main`, `/ (root)` → Save.
+4. On the iPad open `https://jayabalanvinothkumar.github.io/PianoBuddy/` in **Safari**.
+5. Share → **Add to Home Screen** → Add. Open it from the home screen and allow the microphone.
+
+## On the keyboard
+Grand Piano voice, style / dual / split off, Transpose 0, **no headphones**, volume about half.
+Then in the app: ⚙︎ → Microphone check → play middle C → it should show **C4**.
+
+## Using it
+- Tap the top-left name to switch between **Me** (starts on Easy) and **Child** (starts on Medium). Rename in ⚙︎.
+- **Listen** (iPad plays), **Wait for me** (waits for the right note), **Play along** (keeps time and scores).
+- Tap a bar to loop it; tap a later bar to extend; tap "Loop bars" to clear.
+- **♫ title** → songs, or **Add a song**: type notes, or import MIDI / MusicXML.
+- ⚙︎ → key, note letters, print / PDF, microphone sensitivity. If Print does nothing in the home-screen app, open the address in Safari.
+
+## Limits
+- One note at a time is recognised well. Chords are checked more leniently (one note of a three- or four-note chord may be missed).
+- A noisy room or a TV can confuse listening.
+- Songs and progress are stored only on this iPad.
+- Finger numbers and the Easy / Medium / Hard left hand are generated suggestions.
+- Sound from the iPad may be muted if silent mode is on.
+
+## For changes
+Bump `VERSION` in `sw.js` on every release. Tests: `node tests/run.mjs`.
+Music symbols: Bravura font (see GLYPHS-LICENSE.txt).

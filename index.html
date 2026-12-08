@@ -1,0 +1,55 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="PianoBuddy">
+<meta name="apple-mobile-web-app-status-bar-style" content="default">
+<meta name="theme-color" content="#F4F1EC">
+<title>PianoBuddy</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<div id="app">
+  <header>
+    <button id="player" class="pill" aria-label="Switch player"></button>
+    <button id="songBtn" class="pill title" aria-label="Choose a song"></button>
+    <div id="levels" class="seg" role="group" aria-label="Level">
+      <button data-level="easy">Easy</button><button data-level="medium">Medium</button><button data-level="hard">Hard</button>
+    </div>
+    <button id="learnBtn" class="pill">Lessons</button>
+    <button id="progressBtn" class="pill" aria-label="Progress"></button>
+    <button id="moreBtn" class="pill" aria-label="Settings">⚙︎</button>
+  </header>
+
+  <main>
+    <div id="sheetWrap"><div id="sheetHead"></div><div id="sheet"></div></div>
+    <canvas id="falling" hidden></canvas>
+    <div id="coach" aria-live="polite"></div>
+  </main>
+
+  <footer>
+    <div id="controls">
+      <div id="modes" class="seg" role="group" aria-label="Practice mode">
+        <button data-mode="listen">Listen</button><button data-mode="wait">Wait for me</button><button data-mode="along">Play along</button>
+      </div>
+      <button id="go" class="primary">▶ Start</button>
+      <div id="hands" class="seg" role="group" aria-label="Hands">
+        <button data-hand="left">Left</button><button data-hand="both">Both</button><button data-hand="right">Right</button>
+      </div>
+      <label class="tempo">Speed <input id="speed" type="range" min="30" max="130" step="5" value="80"><b id="speedOut">80%</b></label>
+      <button id="loopBtn" class="pill">All bars</button>
+      <button id="viewBtn" class="pill">Falling notes</button>
+    </div>
+    <div id="keyboard" aria-label="61-key keyboard"></div>
+  </footer>
+</div>
+
+<div id="sheetModal" hidden><div class="scrim"></div><section role="dialog" aria-modal="true"><button class="close" aria-label="Close">✕</button><div id="modalBody"></div></section></div>
+
+<script type="module" src="app.js"></script>
+</body>
+</html>
