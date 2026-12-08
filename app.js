@@ -38,7 +38,7 @@ function loadSong(id) {
   const entry = allSongs().find((s) => s.id === id) || allSongs()[0];
   songId = entry.id; state.last = songId; save();
   song = parseSong(entry.text);
-  ui.loop = null; ui.transpose = null;
+  ui.loop = null; ui.picking = false; ui.transpose = null;
   rebuild();
   $('#sheetWrap').scrollTop = 0;
   if (savedPos() !== null) showPlace();
@@ -76,7 +76,7 @@ function markBars() {
   });
   const n = arr.pickup ? 0 : 1;
   $('#loopLabel').textContent = ui.loop ? `Bars ${ui.loop[0] + n}–${ui.loop[1] + n}` : 'Loop';
-  $('#loopBtn').classList.toggle('on', !!ui.loop);
+  $('#loopBtn').classList.toggle('on', !!(ui.loop || ui.picking));
 }
 
 const currentSteps = () => steps(arr, ui.hand, ui.loop ? ui.loop[0] : 0, ui.loop ? ui.loop[1] : Infinity);
@@ -419,6 +419,7 @@ function summary(r) {
   const actions = el('div', { className: 'actions' });
   if (weak.length) actions.append(button('Loop the hardest part', () => {
     ui.loop = [weak[0], Math.min(weak[0] + 1, bars(arr).length - 1)];
+    ui.picking = true;
     resetSession(); setPos(null); closeModal(); markBars(); showPlace();
   }, 'primary'));
   actions.append(button('Play again', () => { resetSession(); closeModal(); showPlace(); start(); }));
@@ -769,11 +770,15 @@ $('#go').onclick = () => start();
 $('#restartBtn').onclick = startOver;
 $('#prevBtn').onclick = () => stepBy(-1);
 $('#nextBtn').onclick = () => stepBy(1);
-$('#levels').onclick = (e) => { const l = e.target.dataset.level; if (!l) return; pause(); resetSession(); me().level = l; save(); ui.loop = null; ui.letters = null; ui.transpose = null; updateHeader(); rebuild(); showPlace(); coach(''); };
+$('#levels').onclick = (e) => { const l = e.target.dataset.level; if (!l) return; pause(); resetSession(); me().level = l; save(); ui.loop = null; ui.picking = false; ui.letters = null; ui.transpose = null; updateHeader(); rebuild(); showPlace(); coach(''); };
 $('#modes').onclick = (e) => { const m = e.target.dataset.mode; if (!m) return; pause(); ui.mode = m; updateHeader(); showPlace(); coach({ listen: 'The iPad plays the song for you.', wait: 'Play each note on your Yamaha. I wait until it is right.', along: 'Play with the beat after the count-in.' }[m]); };
 $('#hands').onclick = (e) => { const h = e.target.dataset.hand; if (!h) return; pause(); ui.hand = h; updateHeader(); showPlace(); };
 $('#speed').oninput = (e) => { pause(); ui.speed = +e.target.value; $('#speedOut').textContent = ui.speed + '%'; };
-$('#loopBtn').onclick = () => { pause(); if (ui.loop) { ui.loop = null; resetSession(); markBars(); showPlace(); coach(''); } else coach('Tap a bar on the sheet to loop from it. Tap a later bar to extend.'); };
+$('#loopBtn').onclick = () => {
+  pause();
+  if (ui.loop || ui.picking) { ui.loop = null; ui.picking = false; resetSession(); markBars(); showPlace(false); coach(''); }
+  else { ui.picking = true; markBars(); coach('Loop: tap the first bar, then a later bar. Tap Loop again to stop looping.'); }
+};
 $('#viewBtn').onclick = () => {
   ui.view = ui.view === 'sheet' ? 'falling' : 'sheet';
   $('#falling').hidden = ui.view !== 'falling';
@@ -781,7 +786,24 @@ $('#viewBtn').onclick = () => {
   $('#viewLabel').textContent = ui.view === 'sheet' ? 'Falling' : 'Sheet';
   if (!run) showPlace(false);
 };
+// Jump to the first note at or after a bar; optionally keep or start playing.
+function startFrom(bar, play) {
+  const playing = !!run;
+  if (playing) halt();
+  if (ui.loop && (bar < ui.loop[0] || bar > ui.loop[1])) { ui.loop = null; markBars(); }
+  const list = currentSteps();
+  const i = list.findIndex((s) => s.bar >= bar);
+  if (i < 0) return showPlace(false);
+  resetSession();
+  setPos(i === 0 ? null : list[i].start);
+  showPlace(false);
+  if (playing || play) start();
+  else coach(`Starting at bar ${list[i].bar + (arr.pickup ? 0 : 1)}. Tap ${i ? 'Resume' : 'Play'}.`);
+}
+
 $('#sheet').onclick = (e) => {
+  const lineBtn = e.target.closest('[data-line]');
+  if (lineBtn) return startFrom(+lineBtn.dataset.line, true);
   const bar = e.target.closest('[data-bar]');
   let i = bar ? +bar.dataset.bar : null;
   if (i === null) {
@@ -793,6 +815,7 @@ $('#sheet').onclick = (e) => {
     if (found < 0) return;
     i = found;
   }
+  if (!ui.picking) return startFrom(i, false);
   pause();
   if (!ui.loop) ui.loop = [i, i];
   else if (i > ui.loop[1]) ui.loop = [ui.loop[0], i];

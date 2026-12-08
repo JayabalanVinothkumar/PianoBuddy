@@ -154,6 +154,10 @@ export function renderSheet(arr, opts) {
       for (const top of [rTop, lTop]) out += glyph('t' + arr.time[0], hx + 3, top + GAP) + glyph('t' + arr.time[1], hx + 3, top + GAP * 3);
       if (extras && arr.level === 'hard') out += glyph('dynM', PL + 6, lTop - 14, 0.8) + glyph('dynF', PL + 21, lTop - 14, 0.8);
     }
+    // "play from this line" button
+    const px = PL + 28, py = rTop - 19;
+    out += `<g class="linestart" data-line="${sys[0]}" role="button" aria-label="Play from line ${si + 1}"><rect x="${px - 20}" y="${py - 17}" width="40" height="32" fill="transparent"/>`
+      + `<circle cx="${px}" cy="${py}" r="11"/><path d="M${px - 3.5} ${py - 5.5}L${px + 6} ${py}L${px - 3.5} ${py + 5.5}Z"/></g>`;
     const number = sys[0] + (arr.pickup ? 0 : 1);
     if (number > 0) out += text(PL, rTop - 8, number, 'barno');
 

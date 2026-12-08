@@ -17,7 +17,8 @@ Then in the app: ⚙︎ → Microphone check → play middle C → it should sho
 ## Using it
 - Tap the top-left name to switch between **Me** (starts on Easy) and **Child** (starts on Medium). Rename in ⚙︎.
 - **Listen** (iPad plays), **Wait for me** (waits for the right note), **Play along** (keeps time and scores).
-- Tap a bar to loop it; tap a later bar to extend; tap "Loop bars" to clear.
+- **▶ at the start of a line** plays from that line. Tap any bar to move your place there.
+- To repeat bars: tap **Loop**, then the first and last bar. Tap **Loop** again to stop.
 - **Play / Pause / Resume** keeps your place. **Start over** goes to the first note, **Back / Next** move one note.
 - **Songs** → type a name to search the built-in songs and free MIDI files on Wikimedia Commons. **★ Add** keeps it in your favourites (each player has their own list). Newer copyrighted songs are not there.
 - **Add a song** also lets you type notes, or import MIDI / MusicXML.
