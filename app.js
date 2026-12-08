@@ -1,6 +1,7 @@
 import { LIBRARY } from './songs.js';
 import { parseSong, songToText, arrange, steps, bars, barLength, defaultTranspose, keyName, noteName, fullName, pc } from './music.js';
 import { importFile } from './importers.js';
+import { searchOnline, fetchSong } from './search.js';
 import { renderSheet } from './sheet.js';
 import { Keyboard, keyGeometry, isBlack } from './keyboard.js';
 import { audio, now, playNote, click, silence, Listener } from './audio.js';
@@ -21,6 +22,7 @@ let song, arr, rendered, songId = state.last;
 const ui = { mode: 'wait', hand: 'right', speed: 80, loop: null, view: 'sheet', transpose: null, letters: null };
 let run = null;                // the practice session in progress
 let drill = null;              // lesson drill in progress
+let resetSessionOnClose = false;
 
 const keyboard = new Keyboard($('#keyboard'), onKey);
 
@@ -31,13 +33,15 @@ const allSongs = () => [
 ];
 
 function loadSong(id) {
-  stop();
+  pause();
+  session = null;
   const entry = allSongs().find((s) => s.id === id) || allSongs()[0];
   songId = entry.id; state.last = songId; save();
   song = parseSong(entry.text);
   ui.loop = null; ui.transpose = null;
   rebuild();
   $('#sheetWrap').scrollTop = 0;
+  if (savedPos() !== null) showPlace();
 }
 
 function rebuild() {
@@ -45,7 +49,7 @@ function rebuild() {
   arr = arrange(song, level, ui.transpose ?? defaultTranspose(song, level));
   keyboard.flats = arr.flats;
   render();
-  preview();
+  showPlace(false);
 }
 
 function render() {
@@ -56,7 +60,9 @@ function render() {
   wrap.innerHTML = rendered.svg;                       // renderSheet escapes all song text
   const head = $('#sheetHead');
   head.replaceChildren(el('h1', { textContent: arr.title }),
-    el('p', { textContent: `${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[arr.level]} arrangement · ${keyName(arr.key)} · ${arr.time[0]}/${arr.time[1]} · ♩ = ${arr.tempo}` }));
+    el('p', { textContent: `${{ easy: 'Easy', medium: 'Medium', hard: 'Hard' }[arr.level]} arrangement · ${keyName(arr.key)} · ${arr.time[0]}/${arr.time[1]} · ♩ = ${arr.tempo}` }),
+    arr.source ? el('p', { className: 'source', textContent: `Source: ${arr.source}` }) : '');
+  updateFav();
   $('#songBtn').textContent = '♫  ' + arr.title;
   markBars();
 }
@@ -69,7 +75,8 @@ function markBars() {
     r.classList.toggle('weak', weak.includes(i));
   });
   const n = arr.pickup ? 0 : 1;
-  $('#loopBtn').textContent = ui.loop ? `Loop bars ${ui.loop[0] + n}–${ui.loop[1] + n}` : 'All bars';
+  $('#loopLabel').textContent = ui.loop ? `Bars ${ui.loop[0] + n}–${ui.loop[1] + n}` : 'Loop';
+  $('#loopBtn').classList.toggle('on', !!ui.loop);
 }
 
 const currentSteps = () => steps(arr, ui.hand, ui.loop ? ui.loop[0] : 0, ui.loop ? ui.loop[1] : Infinity);
@@ -94,12 +101,6 @@ function follow(step) {
   if (top < wrap.scrollTop || bottom > wrap.scrollTop + wrap.clientHeight) wrap.scrollTo({ top, behavior: 'smooth' });
 }
 
-function preview() {
-  const s = currentSteps()[0];
-  keyboard.show(s ? s.notes : []);
-  drawFalling(s ? s.start : 0);
-}
-
 function coach(msg, cls = '') { const c = $('#coach'); c.textContent = msg; c.className = cls; }
 
 const stepText = (s) => {
@@ -113,23 +114,72 @@ const stepText = (s) => {
 };
 
 // ---------- practice ----------
-async function start() {
-  if (run) return stop();
-  audio();
+// Position is remembered per player, song and level, so Pause → Resume carries on.
+let session = null;            // results of the current attempt, by step index
+const EPS = 1e-6;
+const posKey = () => `${songId}.${arr.level}`;
+const savedPos = () => me().pos?.[posKey()] ?? null;
+function setPos(beat) {
+  me().pos = me().pos || {};
+  if (beat === null) delete me().pos[posKey()]; else me().pos[posKey()] = beat;
+  save();
+}
+function indexAt(list) {
+  const p = savedPos();
+  if (p === null) return 0;
+  const i = list.findIndex((s) => s.start >= p - EPS);
+  return i < 0 ? 0 : i;
+}
+function getSession() {
+  const key = [posKey(), ui.hand, ui.mode, ui.loop?.join('-'), arr.transpose].join('|');
+  if (session?.key !== key) session = { key, results: new Map() };
+  return session;
+}
+const resetSession = () => { session = null; };
+
+// Redraw colours, keyboard and labels for the place we are at.
+function showPlace(scroll = true) {
   const list = currentSteps();
-  if (!list.length) return coach('Nothing to play for this hand in these bars.', 'bad');
   clearPaint();
-  run = { mode: ui.mode, list, i: 0, started: Date.now(), hits: 0, wrong: 0, missedBars: new Set(), timers: [], raf: 0 };
-  $('#go').textContent = '■ Stop';
+  const i = indexAt(list);
+  if (session) for (const [k, good] of session.results) if (list[k] && k < i) paint(good ? 'done' : 'miss', list[k].notes);
+  const s = list[i];
+  keyboard.show(s ? s.notes : []);
+  if (s && savedPos() !== null) paint('now', s.notes);
+  if (s && scroll) { if (i === 0) $('#sheetWrap').scrollTo({ top: 0 }); else follow(s); }
+  drawFalling(s ? s.start : 0);
+  updateTransport(i, list.length);
+}
+
+function updateTransport(i, total) {
+  const resume = !run && savedPos() !== null && i > 0;
+  $('#go').classList.toggle('playing', !!run);
+  $('#goLabel').textContent = run ? 'Pause' : resume ? 'Resume' : 'Play';
+  $('#posLabel').textContent = total ? `Note ${Math.min(i + 1, total)} of ${total}` : '';
+  $('#progressLine').style.width = total ? (i / total) * 100 + '%' : '0';
+}
+
+async function start() {
+  if (run) return pause();
+  audio();
+  const full = currentSteps();
+  if (!full.length) return coach('Nothing to play for this hand in these bars.', 'bad');
+  const offset = indexAt(full);
+  const sess = getSession();
+  for (const k of [...sess.results.keys()]) if (k >= offset) sess.results.delete(k);
+  run = { mode: ui.mode, list: full.slice(offset), offset, total: full.length, i: 0, started: Date.now(), timers: [], raf: 0 };
+  showPlace();
   keepAwake(true);
-  if (ui.mode === 'listen') { listener.stop(); schedule(false); return; }
+  if (ui.mode === 'listen') { listener.stop(); updateTransport(offset, full.length); schedule(false); return; }
+  updateTransport(offset, full.length);
+  const mine = run;
   try {
     await listener.start();
   } catch (e) {
     const denied = e.name === 'NotAllowedError';
     coach(denied ? 'Microphone is blocked. Allow it in iPad Settings, or tap the keys on screen.' : `${e.message} Tap the keys on screen instead.`, 'bad');
   }
-  if (!run) return;
+  if (run !== mine) return;
   listener.sensitivity = state.settings.sensitivity;
   run.matcher = new Matcher({ anyOctave: state.settings.anyOctave });
   listener.onFrame = onFrame;
@@ -137,20 +187,71 @@ async function start() {
   else schedule(true);
 }
 
-function stop(finished = false) {
-  if (!run) return;
+// Stop the engine; returns the finished run.
+function halt() {
   const r = run; run = null;
   r.timers.forEach(clearTimeout);
   cancelAnimationFrame(r.raf);
   silence();
   listener.onFrame = null; listener.expect = []; listener.stop();
   keepAwake(false);
-  $('#go').textContent = '▶ Start';
   const secs = Math.round((Date.now() - r.started) / 1000);
   if (secs >= 5) addPractice(Math.min(secs, 1800));
   updateHeader();
-  if (finished && r.mode !== 'listen') summary(r);
-  else { coach(''); clearPaint(); preview(); }
+  return r;
+}
+
+function pause() {
+  if (!run) return;
+  // where to carry on: the note being waited for, sounding, or not yet judged
+  let k = run.i;
+  if (run.mode === 'listen') k = Math.max(0, run.cursor ?? 0);
+  else if (run.mode === 'along') { const u = run.judged ? run.judged.indexOf(false) : 0; k = u < 0 ? run.list.length - 1 : u; }
+  const step = run.list[k];
+  const atStart = run.offset + k === 0;
+  halt();
+  setPos(atStart ? null : step.start);
+  coach('');
+  showPlace();
+}
+
+function finish() {
+  const r = halt();
+  setPos(null);
+  if (r.mode !== 'listen') summary(r);
+  else { coach(''); showPlace(); }
+  updateTransport(0, r.total);
+}
+
+function startOver() {
+  const playing = !!run;
+  if (playing) halt();
+  setPos(null);
+  resetSession();
+  coach('');
+  showPlace();
+  $('#sheetWrap').scrollTo({ top: 0, behavior: 'smooth' });
+  if (playing) start();
+}
+
+// Move one note back or forward without scoring it.
+function stepBy(d) {
+  if (run && run.mode !== 'wait') pause();
+  const list = currentSteps();
+  if (!list.length) return;
+  const at = run ? run.offset + run.i : indexAt(list);
+  const i = Math.max(0, Math.min(list.length - 1, at + d));
+  setPos(i === 0 ? null : list[i].start);
+  if (run) {                       // keep the microphone open and just move on
+    run.list = list; run.offset = 0; run.i = i;
+    clearPaint();
+    if (run.matcher) showStep();
+    return;
+  }
+  showPlace();
+  const s = list[i];
+  coach(stepText(s));
+  if (!listener.active) s.notes.forEach((n) => playNote(n.midi, now(), 0.6, 0.18));
 }
 
 function showStep() {
@@ -160,6 +261,8 @@ function showStep() {
   follow(s);
   drawFalling(s.start);
   coach(stepText(s));
+  setPos(run.offset + run.i === 0 ? null : s.start);
+  updateTransport(run.offset + run.i, run.total);
   const mids = [...new Set(s.notes.map((n) => n.midi))];
   run.matcher.set(mids);
   listener.expect = mids;
@@ -171,17 +274,15 @@ function advance() {
   const s = run.list[run.i];
   paint('done', s.notes);
   s.notes.forEach((n) => keyboard.flash(n.midi, 'hit'));
-  if (!run.mistook) run.hits++;
+  getSession().results.set(run.offset + run.i, !run.mistook);
   run.i++;
-  if (run.i >= run.list.length) return stop(true);
+  if (run.i >= run.list.length) return finish();
   showStep();
 }
 
 function mistake(midi) {
   const s = run.list[run.i];
-  run.wrong++;
   run.mistook = true;
-  run.missedBars.add(s.bar);
   keyboard.flash(midi, 'wrong', 600);
   const want = s.notes[0].midi;
   const dir = midi < want ? 'higher (right)' : 'lower (left)';
@@ -203,7 +304,7 @@ function onKey(midi) {
   audio();
   if (!listener.active) playNote(midi, now(), 0.7);
   if (drill) return drill.tap(midi);
-  if (!run || run.mode !== 'wait') return;
+  if (!run || run.mode !== 'wait' || !run.tapped) return;
   const s = run.list[run.i];
   const hit = s.notes.find((n) => n.midi === midi);
   if (!hit) return mistake(midi);
@@ -257,6 +358,7 @@ function schedule(listening) {
       if (run.cursor >= 0 && !listening) paint(null, run.list[run.cursor].notes);
       run.cursor = i;
       const s = run.list[i];
+      updateTransport(run.offset + i, run.total);
       if (!run.judged[i]) paint('now', s.notes);
       keyboard.show(s.notes);
       follow(s);
@@ -266,12 +368,12 @@ function schedule(listening) {
       // anything not played in time is marked as missed
       run.list.forEach((s, k) => {
         if (!run.judged[k] && pos > s.start + 0.45 / spb) {
-          run.judged[k] = true; run.missedBars.add(s.bar); run.wrong++;
+          run.judged[k] = true; getSession().results.set(run.offset + k, false);
           paint('miss', s.notes);
         }
       });
     }
-    if (pos >= end + (listening ? 0.5 / spb : 0)) return stop(true);
+    if (pos >= end + (listening ? 0.5 / spb : 0)) return finish();
     run.raf = requestAnimationFrame(frame);
   };
   run.raf = requestAnimationFrame(frame);
@@ -286,19 +388,23 @@ function judge(f) {
   const mids = [...new Set(run.list[k].notes.map((n) => n.midi))];
   if (run.target !== k) { run.target = k; run.matcher.set(mids); listener.expect = mids; return; }
   if (run.matcher.feed(f) === 'hit') {
-    run.judged[k] = true; run.hits++;
+    run.judged[k] = true; getSession().results.set(run.offset + k, true);
     paint('done', run.list[k].notes);
     run.list[k].notes.forEach((n) => keyboard.flash(n.midi, 'hit', 250));
   }
 }
 
 function summary(r) {
-  const score = Math.round((r.hits / r.list.length) * 100);
+  const list = currentSteps();
+  const results = getSession().results;
+  const hits = [...results.values()].filter(Boolean).length;
+  const tried = results.size || 1;
+  const score = Math.round((hits / tried) * 100);
   const stars = score >= 90 ? 3 : score >= 70 ? 2 : score >= 40 ? 1 : 0;
   const id = `${songId}.${arr.level}`;
-  const full = !ui.loop && ui.hand !== 'left';
+  const full = !ui.loop && ui.hand !== 'left' && results.size === list.length;   // no skipped notes
   if (full) me().stars[id] = Math.max(me().stars[id] || 0, stars);
-  const weak = [...r.missedBars].sort((a, b) => a - b);
+  const weak = [...new Set([...results].filter(([, good]) => !good).map(([k]) => list[k].bar))].sort((a, b) => a - b);
   me().weak[id] = weak;
   save();
   markBars();
@@ -307,15 +413,16 @@ function summary(r) {
   const body = [
     el('h2', { textContent: score >= 90 ? 'Brilliant!' : score >= 70 ? 'Well done!' : score >= 40 ? 'Good start' : 'Keep going' }),
     el('div', { className: 'big', textContent: '★'.repeat(stars) + '☆'.repeat(3 - stars) }),
-    el('p', { textContent: `${r.hits} of ${r.list.length} steps ${r.mode === 'wait' ? 'right first time' : 'played on time'} (${score}%).` }),
+    el('p', { textContent: `${hits} of ${tried} steps ${r.mode === 'wait' ? 'right first time' : 'played on time'} (${score}%).` }),
     weak.length ? el('p', { textContent: `Bars to practise again: ${weak.map((b) => b + n).join(', ')} (shaded red on the sheet).` }) : el('p', { textContent: 'No weak bars this time.' }),
   ];
   const actions = el('div', { className: 'actions' });
   if (weak.length) actions.append(button('Loop the hardest part', () => {
     ui.loop = [weak[0], Math.min(weak[0] + 1, bars(arr).length - 1)];
-    closeModal(); clearPaint(); markBars(); preview();
+    resetSession(); setPos(null); closeModal(); markBars(); showPlace();
   }, 'primary'));
-  actions.append(button('Done', () => { closeModal(); clearPaint(); preview(); }));
+  actions.append(button('Play again', () => { resetSession(); closeModal(); showPlace(); start(); }));
+  resetSessionOnClose = true;
   open(...body, actions);
 }
 
@@ -368,26 +475,110 @@ function open(...nodes) {
 function closeModal() {
   $('#sheetModal').hidden = true;
   if (drill) { drill = null; }
-  if (!run) { listener.onFrame = null; listener.stop(); keyboard.clear(); preview(); }
+  if (resetSessionOnClose) { resetSessionOnClose = false; resetSession(); }
+  if (!run) { listener.onFrame = null; listener.stop(); showPlace(false); }
 }
 $('#sheetModal .close').onclick = closeModal;
 $('#sheetModal .scrim').onclick = closeModal;
 
-function library() {
-  stop();
-  const stars = (id) => '★'.repeat(me().stars[`${id}.${me().level}`] || 0);
-  const tile = (s) => {
-    const title = parseSong(s.text).title;
-    return el('button', { className: 'tile', onclick: () => { closeModal(); loadSong(s.id); } },
-      el('span', { className: 'emoji', textContent: s.emoji }), el('b', { textContent: title }), el('small', { textContent: stars(s.id) || ' ' }));
+// ---------- favourites and song search ----------
+const favs = () => (me().favs = me().favs || []);
+const isFav = (id) => favs().includes(id);
+function toggleFav(id) {
+  const i = favs().indexOf(id);
+  if (i >= 0) favs().splice(i, 1); else favs().push(id);
+  save();
+  updateFav();
+}
+function updateFav() {
+  const on = isFav(songId);
+  $('#favBtn').textContent = on ? '★' : '☆';
+  $('#favBtn').setAttribute('aria-pressed', on);
+  $('#favBtn').setAttribute('aria-label', on ? 'Remove from favourites' : 'Add to favourites');
+}
+
+function tile(s, redraw) {
+  const stars = '★'.repeat(me().stars[`${s.id}.${me().level}`] || 0);
+  const heart = el('button', { className: 'fav' + (isFav(s.id) ? ' on' : ''), textContent: isFav(s.id) ? '★' : '☆',
+    onclick: () => { toggleFav(s.id); redraw(); } });
+  heart.setAttribute('aria-label', (isFav(s.id) ? 'Remove from' : 'Add to') + ' favourites: ' + s.title);
+  return el('div', { className: 'tilewrap' },
+    el('button', { className: 'tile', onclick: () => { closeModal(); loadSong(s.id); } },
+      el('span', { className: 'emoji', textContent: s.emoji }), el('b', { textContent: s.title }), el('small', { textContent: stars ? `${stars} played` : ' ' })),
+    heart);
+}
+
+// One search box for the songs on this iPad and the online catalogue.
+function songBrowser(autofocus) {
+  const input = el('input', { type: 'search', placeholder: 'Type a song name', enterKeyHint: 'search', className: 'search' });
+  input.setAttribute('autocorrect', 'off');
+  const local = el('div'), online = el('div');
+  let timer = 0, abort = null;
+
+  const drawLocal = () => {
+    const term = input.value.trim().toLowerCase();
+    const songs = allSongs().map((s) => ({ ...s, title: parseSong(s.text).title })).filter((s) => s.title.toLowerCase().includes(term));
+    const block = (name, list) => (list.length ? [el('h3', { textContent: name }), el('div', { className: 'grid' }, ...list.map((s) => tile(s, drawLocal)))] : []);
+    local.replaceChildren(
+      ...block(`★ ${me().name}'s favourites`, songs.filter((s) => isFav(s.id))),
+      ...block('Your songs', songs.filter((s) => s.own && !isFav(s.id))),
+      ...block('Built in', songs.filter((s) => !s.own && !isFav(s.id))),
+      ...(songs.length ? [] : [el('p', { textContent: 'Not on this iPad yet. See the online results below.' })]));
   };
-  const own = allSongs().filter((s) => s.own);
+
+  const add = async (r, btn, fav) => {
+    btn.textContent = 'Getting notes…';
+    try {
+      const song = await fetchSong(r);
+      const text = songToText(song);
+      if (!parseSong(text).notes.length) throw new Error('No playable notes in this file.');
+      let entry = state.songs.find((x) => x.url === r.url);
+      if (!entry) { entry = { id: 'u' + Date.now().toString(36), text, url: r.url }; state.songs.push(entry); }
+      if (fav && !isFav(entry.id)) favs().push(entry.id);
+      save(); closeModal(); loadSong(entry.id);
+      coach('Online versions vary in quality. Tap Listen first to check it.');
+    } catch (e) {
+      btn.textContent = 'Failed';
+      online.prepend(el('p', { className: 'error', textContent: e.message }));
+    }
+  };
+
+  const searchWeb = async () => {
+    const term = input.value.trim();
+    abort?.abort();
+    if (term.length < 3) { online.replaceChildren(); return; }
+    abort = new AbortController();
+    online.replaceChildren(el('h3', { textContent: 'Online' }), el('p', { textContent: 'Searching…' }));
+    try {
+      const results = await searchOnline(term, abort.signal);
+      const rows = results.map((r) => {
+        const play = el('button', { textContent: 'Add', onclick: () => add(r, play, false) });
+        const fav = el('button', { className: 'primary', textContent: '★ Add', onclick: () => add(r, fav, true) });
+        fav.setAttribute('aria-label', 'Add to favourites: ' + r.title);
+        return el('div', { className: 'row' }, el('span', {}, el('b', { textContent: r.title }), el('br'), el('small', { textContent: [r.license, r.artist].filter(Boolean).join(' · ') })),
+          el('span', { className: 'pair' }, play, fav));
+      });
+      online.replaceChildren(el('h3', { textContent: 'Online: free music from Wikimedia Commons' }),
+        rows.length ? el('div', { className: 'group' }, ...rows)
+          : el('p', { textContent: 'Nothing found. Try the original or German title. Newer copyrighted songs are not in this catalogue: import a MIDI or MusicXML file you have.' }));
+    } catch (e) {
+      if (e.name === 'AbortError') return;
+      online.replaceChildren(el('h3', { textContent: 'Online' }), el('p', { className: 'error', textContent: navigator.onLine ? e.message : 'You are offline. Online search needs internet.' }));
+    }
+  };
+
+  input.oninput = () => { drawLocal(); clearTimeout(timer); timer = setTimeout(searchWeb, 600); };
+  input.onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); input.blur(); searchWeb(); } };
+  drawLocal();
+  if (autofocus) setTimeout(() => input.focus(), 50);
+  return [input, local, online];
+}
+
+function library() {
+  pause();
   open(el('h2', { textContent: 'Songs' }),
-    el('div', { className: 'actions' }, button('＋ Add a song', () => addSong(), 'primary')),
-    own.length ? el('h3', { textContent: 'Your songs' }) : null,
-    own.length ? el('div', { className: 'grid' }, ...own.map(tile)) : null,
-    el('h3', { textContent: 'Library' }),
-    el('div', { className: 'grid' }, ...allSongs().filter((s) => !s.own).map(tile)));
+    ...songBrowser(false),
+    el('div', { className: 'actions' }, button('＋ Add a song', () => addSong(), 'primary')));
 }
 
 const TEMPLATE = `title: My song
@@ -419,7 +610,7 @@ function addSong(existing) {
     if (!s.notes.length) { msg.textContent = 'Add at least one note.'; return; }
     const id = existing?.id || 'u' + Date.now().toString(36);
     const i = state.songs.findIndex((x) => x.id === id);
-    if (i >= 0) state.songs[i] = { id, text: area.value }; else state.songs.push({ id, text: area.value });
+    if (i >= 0) state.songs[i] = { ...state.songs[i], text: area.value }; else state.songs.push({ id, text: area.value });
     save(); closeModal(); loadSong(id);
   };
   const actions = el('div', { className: 'actions' }, button('Save and play', saveIt, 'primary'),
@@ -427,17 +618,18 @@ function addSong(existing) {
   if (existing) actions.append(button('Delete song', () => {
     open(el('h2', { textContent: 'Delete this song?' }), el('div', { className: 'actions' },
       button('Cancel', closeModal),
-      button('Delete', () => { state.songs = state.songs.filter((x) => x.id !== existing.id); save(); closeModal(); loadSong('jingle'); }, 'danger')));
+      button('Delete', () => { state.songs = state.songs.filter((x) => x.id !== existing.id); state.players.forEach((pl) => { pl.favs = (pl.favs || []).filter((x) => x !== existing.id); }); save(); closeModal(); loadSong('jingle'); }, 'danger')));
   }, 'danger'));
   open(el('h2', { textContent: existing ? 'Edit song' : 'Add a song' }),
-    el('p', { textContent: 'Type the notes or import a file. One setting builds all three levels.' }),
+    ...(existing ? [] : [el('p', { textContent: 'Search by name, then tap ★ Add to keep it in your favourites.' }), ...songBrowser(true),
+      el('h3', { textContent: 'Or type the notes, or import a file' })]),
     area, msg, actions, file,
     el('h3', { textContent: 'How to type' }),
     el('p', { textContent: 'Notes: C D E F G A B, with # or b. Add the octave if you like (C4 is middle C). Length in beats after a colon: G:2 is a half note, G:.5 an eighth. r is a rest. Chords go in [ ]. A line starting L: puts words under the notes above it. If you leave out chords, the app chooses them.' }));
 }
 
 function settings() {
-  stop();
+  pause();
   const p = me(), s = state.settings;
   const name = el('input', { type: 'text', value: p.name, maxLength: 20, onchange: () => { p.name = name.value.trim() || p.name; save(); updateHeader(); } });
   const sens = el('input', { type: 'range', min: 0.5, max: 2.5, step: 0.1, value: s.sensitivity, oninput: () => { s.sensitivity = +sens.value; listener.sensitivity = s.sensitivity; save(); } });
@@ -452,17 +644,18 @@ function settings() {
   }
   const own = allSongs().find((x) => x.id === songId && x.own);
   open(el('h2', { textContent: 'Settings' }),
-    el('label', { className: 'row' }, el('span', { textContent: 'Player name' }), name),
+    el('div', { className: 'group' }, el('label', { className: 'row' }, el('span', { textContent: 'Player name' }), name)),
     el('h3', { textContent: 'This song' }),
-    el('label', { className: 'row' }, el('span', { textContent: 'Key' }), trans),
+    el('div', { className: 'group' }, el('label', { className: 'row' }, el('span', { textContent: 'Key' }), trans)),
     el('div', { className: 'actions' },
       button((ui.letters ?? arr.level !== 'hard') ? 'Hide note letters' : 'Show note letters', () => { ui.letters = !(ui.letters ?? arr.level !== 'hard'); render(); closeModal(); }),
       button('Print or save as PDF', () => { closeModal(); setTimeout(() => window.print(), 100); }),
       own ? button('Edit song', () => addSong(own)) : null),
     el('h3', { textContent: 'Listening' }),
-    el('label', { className: 'row' }, el('span', { textContent: 'Microphone sensitivity' }), sens),
-    check('Accept the right letter in any octave', 'anyOctave'),
-    check('Metronome click', 'metronome'),
+    el('div', { className: 'group' },
+      el('label', { className: 'row' }, el('span', { textContent: 'Microphone sensitivity' }), sens),
+      check('Accept the right letter in any octave', 'anyOctave'),
+      check('Metronome click', 'metronome')),
     el('div', { className: 'actions' }, button('Microphone check', micCheck, 'primary')));
 }
 
@@ -484,11 +677,11 @@ async function micCheck() {
 }
 
 function lessons() {
-  stop();
+  pause();
   const row = (l) => el('button', { className: 'row', onclick: () => lesson(l) },
     el('span', {}, el('b', { textContent: l.title }), el('br'), el('small', { textContent: l.who })),
     el('span', { textContent: me().lessons[l.id] ? '✓' : '›' }));
-  open(el('h2', { textContent: 'Lessons' }), ...LESSONS.map(row));
+  open(el('h2', { textContent: 'Lessons' }), el('div', { className: 'group' }, ...LESSONS.map(row)));
 }
 
 function lesson(l) {
@@ -531,7 +724,7 @@ function lesson(l) {
 }
 
 function progress() {
-  stop();
+  pause();
   const p = me();
   const days = [...Array(7)].map((_, i) => { const d = new Date(); d.setDate(d.getDate() - 6 + i); return d; });
   const goal = state.settings.goal * 60;
@@ -559,29 +752,34 @@ function progress() {
 function updateHeader() {
   const p = me();
   $('#player').textContent = `${p.emoji} ${p.name}`;
-  $('#progressBtn').textContent = `🔥 ${streak()}`;
+  $('#streak').textContent = streak() ? `${streak()} day streak` : 'Progress';
   document.querySelectorAll('#levels button').forEach((b) => b.classList.toggle('on', b.dataset.level === p.level));
   document.querySelectorAll('#modes button').forEach((b) => b.classList.toggle('on', b.dataset.mode === ui.mode));
   document.querySelectorAll('#hands button').forEach((b) => b.classList.toggle('on', b.dataset.hand === ui.hand));
 }
 
-$('#player').onclick = () => { stop(); state.current = 1 - state.current; save(); ui.letters = null; updateHeader(); rebuild(); coach(`${me().name}'s turn`); setTimeout(() => !run && coach(''), 1500); };
+$('#player').onclick = () => { pause(); resetSession(); state.current = 1 - state.current; save(); ui.letters = null; updateHeader(); rebuild(); showPlace(); coach(`${me().name}'s turn`); setTimeout(() => !run && coach(''), 1500); };
 $('#songBtn').onclick = library;
+$('#songsBtn').onclick = library;
+$('#favBtn').onclick = () => { toggleFav(songId); coach(isFav(songId) ? 'Added to favourites' : 'Removed from favourites'); setTimeout(() => !run && coach(''), 1500); };
 $('#learnBtn').onclick = lessons;
 $('#progressBtn').onclick = progress;
 $('#moreBtn').onclick = settings;
 $('#go').onclick = () => start();
-$('#levels').onclick = (e) => { const l = e.target.dataset.level; if (!l) return; stop(); me().level = l; save(); ui.loop = null; ui.letters = null; ui.transpose = null; updateHeader(); rebuild(); coach(''); };
-$('#modes').onclick = (e) => { const m = e.target.dataset.mode; if (!m) return; stop(); ui.mode = m; updateHeader(); clearPaint(); preview(); coach({ listen: 'The iPad plays the song for you.', wait: 'Play each note on your Yamaha. I wait until it is right.', along: 'Play with the beat after the count-in.' }[m]); };
-$('#hands').onclick = (e) => { const h = e.target.dataset.hand; if (!h) return; stop(); ui.hand = h; updateHeader(); clearPaint(); preview(); };
-$('#speed').oninput = (e) => { stop(); ui.speed = +e.target.value; $('#speedOut').textContent = ui.speed + '%'; };
-$('#loopBtn').onclick = () => { stop(); if (ui.loop) { ui.loop = null; markBars(); clearPaint(); preview(); coach(''); } else coach('Tap a bar on the sheet to loop from it. Tap a later bar to extend.'); };
+$('#restartBtn').onclick = startOver;
+$('#prevBtn').onclick = () => stepBy(-1);
+$('#nextBtn').onclick = () => stepBy(1);
+$('#levels').onclick = (e) => { const l = e.target.dataset.level; if (!l) return; pause(); resetSession(); me().level = l; save(); ui.loop = null; ui.letters = null; ui.transpose = null; updateHeader(); rebuild(); showPlace(); coach(''); };
+$('#modes').onclick = (e) => { const m = e.target.dataset.mode; if (!m) return; pause(); ui.mode = m; updateHeader(); showPlace(); coach({ listen: 'The iPad plays the song for you.', wait: 'Play each note on your Yamaha. I wait until it is right.', along: 'Play with the beat after the count-in.' }[m]); };
+$('#hands').onclick = (e) => { const h = e.target.dataset.hand; if (!h) return; pause(); ui.hand = h; updateHeader(); showPlace(); };
+$('#speed').oninput = (e) => { pause(); ui.speed = +e.target.value; $('#speedOut').textContent = ui.speed + '%'; };
+$('#loopBtn').onclick = () => { pause(); if (ui.loop) { ui.loop = null; resetSession(); markBars(); showPlace(); coach(''); } else coach('Tap a bar on the sheet to loop from it. Tap a later bar to extend.'); };
 $('#viewBtn').onclick = () => {
   ui.view = ui.view === 'sheet' ? 'falling' : 'sheet';
   $('#falling').hidden = ui.view !== 'falling';
   $('#sheetWrap').style.visibility = ui.view === 'falling' ? 'hidden' : '';
-  $('#viewBtn').textContent = ui.view === 'sheet' ? 'Falling notes' : 'Sheet music';
-  if (!run) preview();
+  $('#viewLabel').textContent = ui.view === 'sheet' ? 'Falling' : 'Sheet';
+  if (!run) showPlace(false);
 };
 $('#sheet').onclick = (e) => {
   const bar = e.target.closest('[data-bar]');
@@ -595,20 +793,20 @@ $('#sheet').onclick = (e) => {
     if (found < 0) return;
     i = found;
   }
-  stop();
+  pause();
   if (!ui.loop) ui.loop = [i, i];
   else if (i > ui.loop[1]) ui.loop = [ui.loop[0], i];
   else if (i < ui.loop[0]) ui.loop = [i, ui.loop[1]];
   else ui.loop = [i, i];
-  markBars(); clearPaint(); preview();
+  resetSession(); setPos(null); markBars(); showPlace(false);
 };
 
 let lastWidth = 0;
 new ResizeObserver(() => {
   const w = $('#sheetWrap').clientWidth;
-  if (arr && Math.abs(w - lastWidth) > 20) { lastWidth = w; stop(); render(); preview(); }
+  if (arr && Math.abs(w - lastWidth) > 20) { lastWidth = w; pause(); render(); showPlace(); }
 }).observe($('main'));
-document.addEventListener('visibilitychange', () => { if (document.hidden) { stop(); if (!$('#sheetModal').hidden) closeModal(); } });
+document.addEventListener('visibilitychange', () => { if (document.hidden) { pause(); if (!$('#sheetModal').hidden) closeModal(); } });
 
 updateHeader();
 loadSong(songId);

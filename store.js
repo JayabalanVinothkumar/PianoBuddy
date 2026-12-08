@@ -2,7 +2,7 @@
 const KEY = 'pianobuddy.v1';
 export const today = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 
-const player = (name, emoji, level) => ({ name, emoji, level, days: {}, stars: {}, lessons: {}, weak: {} });
+const player = (name, emoji, level) => ({ name, emoji, level, days: {}, stars: {}, lessons: {}, weak: {}, pos: {}, favs: [] });
 const fresh = () => ({
   current: 0,
   players: [player('Me', '🧑', 'easy'), player('Child', '🧒', 'medium')],

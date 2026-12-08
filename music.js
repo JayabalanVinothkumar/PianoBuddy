@@ -44,9 +44,10 @@ export function parseSong(text) {
     const line = raw.trim();
     if (!line || line.startsWith('//')) return;
     let m;
-    if ((m = /^(title|key|time|tempo|pickup)\s*:\s*(.+)$/i.exec(line))) {
+    if ((m = /^(title|key|time|tempo|pickup|source)\s*:\s*(.+)$/i.exec(line))) {
       const k = m[1].toLowerCase(), v = m[2].trim();
       if (k === 'title') song.title = v;
+      else if (k === 'source') song.source = v.slice(0, 160);
       else if (k === 'key') song.key = parseKey(v);
       else if (k === 'tempo') song.tempo = Math.min(240, Math.max(30, parseInt(v, 10) || 100));
       else if (k === 'pickup') song.pickup = Math.max(0, parseFloat(v) || 0);
@@ -126,6 +127,7 @@ export function songToText(song) {
   const head = [`title: ${song.title}`, `key: ${noteName(song.key.tonic, flats)}${song.key.minor ? 'm' : ''}`,
     `time: ${song.time[0]}/${song.time[1]}`, `tempo: ${song.tempo}`];
   if (song.pickup) head.push(`pickup: ${song.pickup}`);
+  if (song.source) head.push(`source: ${song.source.replace(/[\r\n]+/g, ' ')}`);
   let line = '', lyr = [], t = 0, ci = 0, inLine = 0;
   const body = [];
   const flush = () => {
@@ -136,7 +138,7 @@ export function songToText(song) {
   const chordsUpTo = (x) => { while (ci < song.chords.length && song.chords[ci].start <= x + EPS) line += `[${song.chords[ci++].name}] `; };
   const fmt = (d) => (d === 1 ? '' : ':' + String(+d.toFixed(3)).replace(/^0/, ''));
   for (const n of song.notes) {
-    if (n.start > t + EPS) { chordsUpTo(t); line += `r${fmt(n.start - t)} `; }
+    if (n.start > t + EPS) { chordsUpTo(t); for (let g = n.start - t; g > EPS; g -= 8) line += `r${fmt(Math.min(8, g))} `; }
     chordsUpTo(n.start);
     line += fullName(n.midi, flats) + fmt(n.dur) + ' ';
     lyr.push(n.lyric ? n.lyric.replace(/\s+/g, '') : '_');
@@ -300,7 +302,7 @@ export function arrange(song, level, transpose = defaultTranspose(song, level)) 
     return { start: n.start, dur: n.dur, midis, melody: n.midi, lyric: n.lyric, fingers: midis.length > 1 ? [1, 5] : [fing[i]] };
   });
   return { title: song.title, level, key, flats, time: song.time, tempo: song.tempo, pickup: song.pickup, length: song.length,
-    sections: song.sections, chords, right, left: leftHand(song, level, chords), transpose };
+    sections: song.sections, source: song.source, chords, right, left: leftHand(song, level, chords), transpose };
 }
 
 export function bars(arr) {

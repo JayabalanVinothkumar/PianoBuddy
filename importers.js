@@ -94,15 +94,23 @@ export function parseMidi(buffer) {
   const mel = (busy.length ? busy : tracks).reduce((a, b) => (avg(b) > avg(a) ? b : a));
   let notes = skyline(mel);
   // drop leading silence, whole bars only
-  const sig = time && [2, 4, 8].includes(time[1]) ? time : [4, 4];
+  const sig = time && time[0] > 0 && time[0] <= 12 && [2, 4, 8].includes(time[1]) ? time : [4, 4];
   const bar = (sig[0] * 4) / sig[1];
   const off = Math.floor(notes[0].start / bar) * bar;
   const clipped = notes.length > 600;
-  notes = notes.slice(0, 600).map((n) => ({ ...n, start: n.start - off }));
+  // squeeze long silences (other voices playing alone) down to under two bars
+  const cuts = [];
+  for (let i = 1, end = notes[0].start + notes[0].dur; i < notes.length; i++) {
+    const gap = notes[i].start - end;
+    if (gap >= bar * 2) cuts.push({ at: notes[i].start, by: (Math.floor(gap / bar) - 1) * bar });
+    end = Math.max(end, notes[i].start + notes[i].dur);
+  }
+  const move = (t) => t - off - cuts.reduce((a, c) => a + (t >= c.at - 1e-6 ? c.by : 0), 0);
+  notes = notes.slice(0, 600).map((n) => ({ ...n, start: move(n.start) }));
   const length = notes[notes.length - 1].start + notes[notes.length - 1].dur;
   const song = { title: 'Imported song', key: guessKey(all), time: sig, tempo: Math.min(200, Math.max(40, tempo || 100)),
     notes, chords: [], sections: [], pickup: 0, length, errors: clipped ? ['Long file: only the first 600 melody notes were kept.'] : [] };
-  song.chords = inferChords(song, all.map((n) => ({ ...n, start: n.start - off })));
+  song.chords = inferChords(song, all.map((n) => ({ ...n, start: move(n.start) })));
   return song;
 }
 

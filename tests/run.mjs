@@ -84,4 +84,16 @@ const f = (midi, onsetAt, loud = true) => ({ midi, onsetAt, loud, chord: null })
 mt.set([67]); assert.equal(mt.feed(f(67, 1)), 'hit');
 mt.set([67]); assert.equal(mt.feed(f(67, 1)), null); assert.equal(mt.feed(f(67, 2)), 'hit');
 mt.set([60]); mt.feed(f(62, 3)); mt.feed(f(62, 3)); assert.deepEqual(mt.feed(f(62, 3)), { wrong: 62 });
+// long silences are squeezed, odd time signatures fall back, exported text re-parses
+const gap = [0, 0xff, 0x58, 4, 0, 2, 24, 8, 0, 0x90, 60, 90, 0x60, 0x80, 60, 0, 0xc6, 0x00, 0x90, 62, 90, 0x60, 0x80, 62, 0, 0, 0xff, 0x2f, 0];
+const g = parseMidi(new Uint8Array([...Buffer.from('MThd'), 0, 0, 0, 6, 0, 0, 0, 1, 0, 0x60, ...Buffer.from('MTrk'), 0, 0, 0, gap.length, ...gap]).buffer);
+assert.deepEqual(g.time, [4, 4]);
+assert(g.notes[1].start < 12, 'gap not squeezed ' + g.notes[1].start);
+g.source = 'Wikimedia Commons, CC0';
+const g2 = parseSong(songToText(g));
+assert.deepEqual(g2.errors, []);
+assert.equal(g2.source, 'Wikimedia Commons, CC0');
+const { toResults, cleanTitle } = await import('../search.js');
+assert.equal(cleanTitle('File:Jingle_Bells.MID'), 'Jingle Bells');
+assert.equal(toResults({ query: { pages: { 1: { index: 1, title: 'File:A.mid', imageinfo: [{ url: 'https://evil.example/a.mid', size: 999 }] } } } }).length, 0);
 console.log('ALL OK', bars(med).length, 'bars in Jingle Bells');
