@@ -15,7 +15,7 @@ for (const e of LIBRARY) {
   // bar lines written in the text must fall on bar boundaries
   let t = 0;
   for (const line of e.text.split('\n')) {
-    if (/^(title|key|time|tempo|pickup|L:|#)/.test(line) || !line.trim()) continue;
+    if (/^(title|key|time|tempo|pickup|source|notation|sa|raga|L:|#)/.test(line) || !line.trim()) continue;
     for (const tok of line.replace(/\|/g, ' | ').split(/\s+/).filter(Boolean)) {
       if (tok === '|') { const p = (t - s.pickup) / bar; if (Math.abs(p - Math.round(p)) > 1e-6) console.log('BAD BARLINE', e.id, line, t); continue; }
       if (tok.startsWith('[')) continue;
@@ -24,7 +24,7 @@ for (const e of LIBRARY) {
   }
   for (const level of ['easy', 'medium', 'hard']) {
     const a = arrange(s, level);
-    assert(a.right.length && a.left.length, e.id);
+    assert(a.right.length && (s.swara || a.left.length), e.id);
     for (const x of [...a.right, ...a.left]) for (const m of x.midis) assert(m >= LOW && m <= HIGH, `${e.id} ${level} ${m}`);
     assert(steps(a, 'both').length >= a.right.length);
   }

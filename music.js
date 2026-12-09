@@ -12,6 +12,18 @@ export const pc = (m) => ((m % 12) + 12) % 12;
 export const usesFlats = (key) => FLAT_MAJORS.includes(key.minor ? pc(key.tonic + 3) : key.tonic);
 export const noteName = (m, flats = false) => (flats ? FLAT : SHARP)[pc(m)];
 export const fullName = (m, flats = false) => noteName(m, flats) + (Math.floor(m / 12) - 1);
+// Carnatic note names, shown instead of C D E when a song is written in swaras.
+let swaraSa = null;
+export const setSwara = (tonic) => { swaraSa = tonic; };
+const SWARA = ['Sa', 'Ri1', 'Ri2', 'Ga2', 'Ga3', 'Ma1', 'Ma2', 'Pa', 'Da1', 'Da2', 'Ni2', 'Ni3'];
+export const labelName = (m, flats = false) => (swaraSa === null ? noteName(m, flats) : SWARA[pc(m - swaraSa)]);
+const VARIANT = { R: [, 1, 2, 3], G: [, 2, 3, 4], M: [, 5, 6], D: [, 8, 9, 10], N: [, 9, 10, 11] };
+const RAGAS = {
+  shankarabharanam: { R: 2, G: 4, M: 5, D: 9, N: 11 }, mayamalavagowla: { R: 1, G: 4, M: 5, D: 8, N: 11 },
+  kalyani: { R: 2, G: 4, M: 6, D: 9, N: 11 }, kharaharapriya: { R: 2, G: 3, M: 5, D: 9, N: 10 },
+  harikambhoji: { R: 2, G: 4, M: 5, D: 9, N: 10 }, bhairavi: { R: 2, G: 3, M: 5, D: 8, N: 10 },
+  todi: { R: 1, G: 3, M: 5, D: 8, N: 10 }, mohanam: { R: 2, G: 4, M: 5, D: 9, N: 11 },
+};
 export const keyName = (k) => noteName(k.tonic, usesFlats(k)) + (k.minor ? ' minor' : ' major');
 export const barLength = (time) => (time[0] * 4) / time[1];
 
@@ -37,18 +49,25 @@ export const chordName = (c, flats) => noteName(c.root, flats) + c.quality + (c.
 // Music lines: "| [C] G4 E D C | G:3 G:.5 G:.5 |"   ([chord], note[octave][:beats], r = rest)
 // Lyric lines start with "L:" and fill the notes written since the previous L: line.
 export function parseSong(text) {
-  const song = { title: 'My song', key: parseKey('C'), time: [4, 4], tempo: 100, notes: [], chords: [], sections: [], pickup: 0, errors: [] };
+  const song = { swara: false, raga: 'shankarabharanam', sa: 0, title: 'My song', key: parseKey('C'), time: [4, 4], tempo: 100, notes: [], chords: [], sections: [], pickup: 0, errors: [] };
   let t = 0, prev = 67, pending = [];
   const lines = String(text).split(/\r?\n/);
   lines.forEach((raw, li) => {
     const line = raw.trim();
     if (!line || line.startsWith('//')) return;
     let m;
-    if ((m = /^(title|key|time|tempo|pickup|source)\s*:\s*(.+)$/i.exec(line))) {
+    if ((m = /^(title|key|time|tempo|pickup|source|notation|sa|raga)\s*:\s*(.+)$/i.exec(line))) {
       const k = m[1].toLowerCase(), v = m[2].trim();
       if (k === 'title') song.title = v;
       else if (k === 'source') song.source = v.slice(0, 160);
       else if (k === 'key') song.key = parseKey(v);
+      else if (k === 'notation') song.swara = /swar|carnatic|sargam|sa ?ri/i.test(v);
+      else if (k === 'sa') { song.swara = true; song.sa = parseKey(v).tonic; song.key = { tonic: song.sa, minor: false }; }
+      else if (k === 'raga') {
+        song.swara = true;
+        const name = v.toLowerCase().replace(/[^a-z]/g, '');
+        if (RAGAS[name]) song.raga = name; else song.errors.push(`Line ${li + 1}: raga "${v}" is not known here. Add numbers instead, like R2 G3 M1.`);
+      }
       else if (k === 'tempo') song.tempo = Math.min(240, Math.max(30, parseInt(v, 10) || 100));
       else if (k === 'pickup') song.pickup = Math.max(0, parseFloat(v) || 0);
       else {
@@ -72,6 +91,31 @@ export function parseSong(text) {
         else song.errors.push(`Line ${li + 1}: unknown chord "${m[1]}"`);
         continue;
       }
+      if (song.swara) {
+        if (tok === ',') {                      // hold the last note one more beat
+          const last = song.notes[song.notes.length - 1];
+          if (last && Math.abs(last.start + last.dur - t) < EPS) last.dur += 1;
+          t += 1; continue;
+        }
+        const sw = /^(\.?)([SRGMPDN])([123]?)(['\u2019]?)(?::(\d*\.?\d+))?$/.exec(tok) || /^(-)()()()(?::(\d*\.?\d+))?$/.exec(tok);
+        if (!sw) { song.errors.push(`Line ${li + 1}: "${tok}" is not a swara (use S R G M P D N, - for a rest)`); continue; }
+        const sd = sw[5] ? parseFloat(sw[5]) : 1;
+        if (!(sd > 0 && sd <= 8)) { song.errors.push(`Line ${li + 1}: length in "${tok}" must be 0.25 to 8`); continue; }
+        if (sw[1] === '-') { t += sd; continue; }
+        const L = sw[2];
+        let semi;
+        if (L === 'S') semi = 0; else if (L === 'P') semi = 7;
+        else if (sw[3]) semi = VARIANT[L][+sw[3]];
+        else semi = RAGAS[song.raga][L];
+        if (semi === undefined) { song.errors.push(`Line ${li + 1}: "${tok}" does not exist (M has only 1 and 2)`); continue; }
+        if (L === 'S' || L === 'P') { if (sw[3]) { song.errors.push(`Line ${li + 1}: "${tok}" has no number`); continue; } }
+        let midi = 60 - (song.sa > 6 ? 12 : 0) + song.sa + semi + (sw[1] === '.' ? -12 : 0) + (sw[4] ? 12 : 0);
+        while (midi < LOW) midi += 12;
+        while (midi > HIGH) midi -= 12;
+        const n = { midi, start: t, dur: sd, lyric: '' };
+        song.notes.push(n); pending.push(n); t += sd;
+        continue;
+      }
       m = /^([A-Ga-g]|r|R)([#b]?)(\d?)(?::(\d*\.?\d+))?$/.exec(tok);
       if (!m) { song.errors.push(`Line ${li + 1}: "${tok}" is not a note`); continue; }
       const dur = m[4] ? parseFloat(m[4]) : 1;
@@ -89,7 +133,8 @@ export function parseSong(text) {
     }
   });
   song.length = t;
-  if (!song.chords.length) song.chords = inferChords(song);
+  if (song.swara) song.chords = [];            // Carnatic music has no chords
+  else if (!song.chords.length) song.chords = inferChords(song);
   return song;
 }
 
@@ -302,7 +347,7 @@ export function arrange(song, level, transpose = defaultTranspose(song, level)) 
     return { start: n.start, dur: n.dur, midis, melody: n.midi, lyric: n.lyric, fingers: midis.length > 1 ? [1, 5] : [fing[i]] };
   });
   return { title: song.title, level, key, flats, time: song.time, tempo: song.tempo, pickup: song.pickup, length: song.length,
-    sections: song.sections, source: song.source, chords, right, left: leftHand(song, level, chords), transpose };
+    sections: song.sections, source: song.source, swara: song.swara, chords, right, left: leftHand(song, level, chords), transpose };
 }
 
 export function bars(arr) {

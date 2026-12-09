@@ -1,6 +1,6 @@
 // Grand-staff renderer: staff, note letters, lyrics, finger numbers and chord names.
 import { G, UPM } from './glyphs.js';
-import { bars, noteName, pc, usesFlats } from './music.js';
+import { bars, noteName, labelName, pc, usesFlats } from './music.js';
 
 const GAP = 10;                                   // distance between staff lines
 const SC = (GAP * 4) / UPM;                       // font units -> px
@@ -275,7 +275,7 @@ export function renderSheet(arr, opts) {
         const mx = it.x + 6;
         const top = it.notes[it.notes.length - 1];
         if (lyrics && it.p.e.lyric) out += text(mx, lyricY, it.p.e.lyric, 'lyric');
-        if (letters) out += text(mx, letterY, it.notes.map((n) => n.name).join('/'), 'letter R');
+        if (letters) out += text(mx, letterY, it.notes.map((n) => labelName(n.midi, flats)).join('/'), 'letter R');
         if (fingers) {
           const stemTop = it.up && it.p.head !== 'whole' ? (it.beamY ?? top.y - 33) : top.y;
           out += text(mx, Math.min(stemTop - 6, rTop - 5), it.notes.map((n) => n.finger).reverse().join(' '), 'finger');

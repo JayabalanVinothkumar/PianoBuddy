@@ -123,4 +123,38 @@ E5:.25 D#5:.25 | [E] E5:.25 D#5:.25 E5:.25 B4:.25 D5:.25 C5:.25 | [Am] A4:.5 r:.
 [E] E5:.25 D#5:.25 E5:.25 B4:.25 D5:.25 C5:.25 | [Am] A4:.5 r:.25 C4:.25 E4:.25 A4:.25 |
 [E] B4:.5 r:.25 E4:.25 C5:.25 B4:.25 | [Am] A4:1.5 |
 ` },
+{ id: 'sarali1', emoji: '🪔', tags: 'tamil carnatic indian varisai swaram', text: `title: Sarali Varisai 1 · சரளி வரிசை
+notation: swara
+raga: mayamalavagowla
+sa: C
+time: 4/4
+tempo: 72
+# Mayamalavagowla
+S R G M | P D N S' |
+L: ஸ ரி க ம ப த நி ஸ
+S' N D P | M G R S |
+L: ஸ நி த ப ம க ரி ஸ
+` },
+{ id: 'mohanam', emoji: '🪔', tags: 'tamil carnatic indian scale swaram', text: `title: Mohanam scale · மோகனம்
+notation: swara
+raga: mohanam
+sa: C
+time: 4/4
+tempo: 80
+S R G P | D S' R' ,
+L: ஸ ரி க ப த ஸ ரி _
+S' D P G | R S ,  - |
+L: ஸ த ப க ரி ஸ _
+` },
+{ id: 'shankara', emoji: '🪔', tags: 'tamil carnatic indian scale swaram', text: `title: Shankarabharanam scale · சங்கராபரணம்
+notation: swara
+raga: shankarabharanam
+sa: C
+time: 4/4
+tempo: 80
+S R G M | P D N S' |
+L: ஸ ரி க ம ப த நி ஸ
+S' N D P | M G R S |
+L: ஸ நி த ப ம க ரி ஸ
+` },
 ];

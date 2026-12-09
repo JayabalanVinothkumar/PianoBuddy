@@ -1,5 +1,5 @@
 // On-screen copy of the PSR-E383 keyboard (61 keys, C2..C7).
-import { LOW, HIGH, noteName, pc } from './music.js';
+import { LOW, HIGH, labelName, pc } from './music.js';
 
 const BLACK = [1, 3, 6, 8, 10];
 export const isBlack = (m) => BLACK.includes(pc(m));
@@ -60,7 +60,7 @@ export class Keyboard {
         f.className = 'fg'; f.textContent = n.finger;
         k.appendChild(f);
       }
-      k.appendChild(document.createTextNode(noteName(n.midi, this.flats)));
+      k.appendChild(document.createTextNode(labelName(n.midi, this.flats)));
     }
   }
 

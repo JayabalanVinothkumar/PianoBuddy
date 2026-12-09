@@ -34,3 +34,7 @@ Then in the app: ⚙︎ → Microphone check → play middle C → it should sho
 ## For changes
 Bump `VERSION` in `sw.js` on every release. Tests: `node tests/run.mjs`.
 Music symbols: Bravura font (see GLYPHS-LICENSE.txt).
+
+## Tamil and Carnatic songs
+
+Film songs are copyrighted and the free online catalogue has none, so type them yourself in Sa Ri Ga Ma: Songs, search "tamil", then **Type a song in Sa Ri Ga Ma**. Use `notation: swara`, `sa: C`, `raga: shankarabharanam`, then `S R G M P D N S'`. Numbers pick variants (R1 R2, G2 G3, M1 M2, D1 D2, N2 N3), `S'` is the higher Sa, `.S` the lower, `,` holds a note, `-` is a rest. Notes show as Sa Ri Ga Ma on the sheet and keyboard. Built in: Sarali Varisai 1, Mohanam, Shankarabharanam.

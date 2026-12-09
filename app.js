@@ -1,5 +1,5 @@
 import { LIBRARY } from './songs.js';
-import { parseSong, songToText, arrange, steps, bars, barLength, defaultTranspose, keyName, noteName, fullName, pc } from './music.js';
+import { parseSong, songToText, arrange, steps, bars, barLength, defaultTranspose, keyName, noteName, labelName, setSwara, fullName, pc } from './music.js';
 import { importFile } from './importers.js';
 import { searchOnline, fetchSong } from './search.js';
 import { renderSheet } from './sheet.js';
@@ -48,6 +48,7 @@ function rebuild() {
   const level = me().level;
   arr = arrange(song, level, ui.transpose ?? defaultTranspose(song, level));
   keyboard.flats = arr.flats;
+  setSwara(arr.swara ? arr.key.tonic : null);
   render();
   showPlace(false);
 }
@@ -108,7 +109,7 @@ const stepText = (s) => {
     const n = s.notes.filter((x) => x.hand === h);
     if (!n.length) return '';
     const f = n.length === 1 && n[0].finger ? ` (finger ${n[0].finger})` : '';
-    return `${label}: ${n.map((x) => noteName(x.midi, arr.flats)).join(' + ')}${f}`;
+    return `${label}: ${n.map((x) => labelName(x.midi, arr.flats)).join(' + ')}${f}`;
   };
   return [part('L', 'Left'), part('R', 'Right')].filter(Boolean).join('   ');
 };
@@ -287,7 +288,7 @@ function mistake(midi) {
   const want = s.notes[0].midi;
   const dir = midi < want ? 'higher (right)' : 'lower (left)';
   const hint = pc(midi) === pc(want) ? `right letter, go an octave ${midi < want ? 'higher' : 'lower'}` : `go ${dir}`;
-  coach(`That was ${noteName(midi, arr.flats)}. You need ${fullName(want, arr.flats)}: ${hint}`, 'bad');
+  coach(`That was ${labelName(midi, arr.flats)}. You need ${arr.swara ? labelName(want, arr.flats) : fullName(want, arr.flats)}: ${hint}`, 'bad');
 }
 
 function onFrame(f) {
@@ -460,7 +461,7 @@ function drawFalling(pos) {
       g.roundRect(x0 + k.x * kw + 1, bottom - h, k.w * kw - 2, h, 5);
       g.fill();
       g.fillStyle = '#10121a'; g.font = '700 11px -apple-system, sans-serif'; g.textAlign = 'center';
-      g.fillText(noteName(n.midi, arr.flats), x0 + (k.x + k.w / 2) * kw, bottom - 4);
+      g.fillText(labelName(n.midi, arr.flats), x0 + (k.x + k.w / 2) * kw, bottom - 4);
     }
   }
   g.fillStyle = '#fff'; g.fillRect(0, H - 2, W, 2);
@@ -513,12 +514,18 @@ function tile(s, redraw) {
 function songBrowser(autofocus) {
   const input = el('input', { type: 'search', placeholder: 'Type a song name', enterKeyHint: 'search', className: 'search' });
   input.setAttribute('autocorrect', 'off');
-  const local = el('div'), online = el('div');
+  const local = el('div'), online = el('div'), tamil = el('div');
+  const isTamil = (t) => /[\u0B80-\u0BFF]|tamil|thamizh|tamizh|carnatic|kollywood|swaram|varisai|geetham|varnam/i.test(t);
+  const drawTamil = (term) => tamil.replaceChildren(...(isTamil(term) ? [
+    el('h3', { textContent: 'Tamil and Carnatic songs' }),
+    el('p', { textContent: 'Film and modern Tamil songs are copyrighted, and the free online catalogue has none. You can still learn any Tamil song here: type it in Sa Ri Ga Ma (swara) notation from your notebook or a music book, or import a MIDI file you have. Notes then show as Sa Ri Ga Ma on the sheet and keyboard.' }),
+    el('div', { className: 'actions' }, button('Type a song in Sa Ri Ga Ma', () => { closeModal(); addSong(null, SWARA_TEMPLATE); }, 'primary'))] : []));
   let timer = 0, abort = null;
 
   const drawLocal = () => {
     const term = input.value.trim().toLowerCase();
-    const songs = allSongs().map((s) => ({ ...s, title: parseSong(s.text).title })).filter((s) => s.title.toLowerCase().includes(term));
+    drawTamil(term);
+    const songs = allSongs().map((s) => ({ ...s, title: parseSong(s.text).title })).filter((s) => `${s.title} ${s.tags || ''}`.toLowerCase().includes(term));
     const block = (name, list) => (list.length ? [el('h3', { textContent: name }), el('div', { className: 'grid' }, ...list.map((s) => tile(s, drawLocal)))] : []);
     local.replaceChildren(
       ...block(`★ ${me().name}'s favourites`, songs.filter((s) => isFav(s.id))),
@@ -572,7 +579,7 @@ function songBrowser(autofocus) {
   input.onkeydown = (e) => { if (e.key === 'Enter') { clearTimeout(timer); input.blur(); searchWeb(); } };
   drawLocal();
   if (autofocus) setTimeout(() => input.focus(), 50);
-  return [input, local, online];
+  return [input, tamil, local, online];
 }
 
 function library() {
@@ -581,6 +588,17 @@ function library() {
     ...songBrowser(false),
     el('div', { className: 'actions' }, button('＋ Add a song', () => addSong(), 'primary')));
 }
+
+const SWARA_TEMPLATE = `title: My Tamil song
+notation: swara
+raga: shankarabharanam
+sa: C
+time: 4/4
+tempo: 80
+
+S R G M | P D N S' |
+L: ஸ ரி க ம ப த நி ஸ
+`;
 
 const TEMPLATE = `title: My song
 key: C
@@ -591,8 +609,8 @@ tempo: 100
 L: Dash- ing through the snow, in a
 `;
 
-function addSong(existing) {
-  const area = el('textarea', { value: existing ? existing.text : TEMPLATE, spellcheck: false, autocapitalize: 'off' });
+function addSong(existing, template) {
+  const area = el('textarea', { value: existing ? existing.text : template || TEMPLATE, spellcheck: false, autocapitalize: 'off' });
   area.setAttribute('autocorrect', 'off');
   const msg = el('p', { className: 'error' });
   const file = el('input', { type: 'file', accept: '.mid,.midi,.xml,.musicxml,.mxl,audio/midi' });
@@ -615,7 +633,8 @@ function addSong(existing) {
     save(); closeModal(); loadSong(id);
   };
   const actions = el('div', { className: 'actions' }, button('Save and play', saveIt, 'primary'),
-    button('Import MIDI or MusicXML file', () => file.click()));
+    button('Import MIDI or MusicXML file', () => file.click()),
+    existing ? null : button('Tamil / Carnatic template', () => { area.value = SWARA_TEMPLATE; msg.textContent = ''; }));
   if (existing) actions.append(button('Delete song', () => {
     open(el('h2', { textContent: 'Delete this song?' }), el('div', { className: 'actions' },
       button('Cancel', closeModal),
@@ -626,7 +645,9 @@ function addSong(existing) {
       el('h3', { textContent: 'Or type the notes, or import a file' })]),
     area, msg, actions, file,
     el('h3', { textContent: 'How to type' }),
-    el('p', { textContent: 'Notes: C D E F G A B, with # or b. Add the octave if you like (C4 is middle C). Length in beats after a colon: G:2 is a half note, G:.5 an eighth. r is a rest. Chords go in [ ]. A line starting L: puts words under the notes above it. If you leave out chords, the app chooses them.' }));
+    el('p', { textContent: 'Notes: C D E F G A B, with # or b. Add the octave if you like (C4 is middle C). Length in beats after a colon: G:2 is a half note, G:.5 an eighth. r is a rest. Chords go in [ ]. A line starting L: puts words under the notes above it. If you leave out chords, the app chooses them.' }),
+    el('h3', { textContent: 'Tamil and Carnatic (Sa Ri Ga Ma)' }),
+    el('p', { textContent: 'Start with the line notation: swara and sa: C (the key of Sa). Write S R G M P D N. Add a number for the variant: R1 R2, G2 G3, M1 M2, D1 D2, N2 N3; without a number the raga line decides (default Shankarabharanam, like C major). S\' is the higher Sa, .S the lower. A comma holds the last note one more beat, a dash is a rest, :2 makes a note two beats. Put Tamil or English words on an L: line.' }));
 }
 
 function settings() {
