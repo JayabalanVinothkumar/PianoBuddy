@@ -38,3 +38,7 @@ Music symbols: Bravura font (see GLYPHS-LICENSE.txt).
 ## Tamil and Carnatic songs
 
 Film songs are copyrighted and the free online catalogue has none, so type them yourself in Sa Ri Ga Ma: Songs, search "tamil", then **Type a song in Sa Ri Ga Ma**. Use `notation: swara`, `sa: C`, `raga: shankarabharanam`, then `S R G M P D N S'`. Numbers pick variants (R1 R2, G2 G3, M1 M2, D1 D2, N2 N3), `S'` is the higher Sa, `.S` the lower, `,` holds a note, `-` is a rest. Notes show as Sa Ri Ga Ma on the sheet and keyboard. Built in: Sarali Varisai 1, Mohanam, Shankarabharanam.
+
+## Learn from YouTube
+
+Songs, then **Learn from YouTube**: paste a link, the video plays inside the app, choose the part (From, To), and tap **Listen and write notes**. The iPad plays that part in a loop (1, 3 or 5 times) and listens with its microphone; the rounds are lined up and combined into one set of notes you can fix in the editor. Use the speaker, not headphones. If a video does not allow playing inside other apps, use **Listen to another device**. Tests: `node tests/run.mjs` and `node tests/transcribe.mjs`.

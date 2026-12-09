@@ -1,6 +1,6 @@
 // Offline support. Bump VERSION on every release.
-const VERSION = 'pianobuddy-v3';
-const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'music.js', 'songs.js', 'importers.js', 'sheet.js', 'glyphs.js',
+const VERSION = 'pianobuddy-v4';
+const FILES = ['./', 'index.html', 'styles.css', 'app.js', 'music.js', 'songs.js', 'transcribe.js', 'youtube.js', 'listen.js', 'importers.js', 'sheet.js', 'glyphs.js',
   'keyboard.js', 'audio.js', 'pitch.js', 'matcher.js', 'lessons.js', 'store.js', 'search.js', 'manifest.webmanifest', 'icon-180.png', 'icon-192.png', 'icon-512.png'];
 self.addEventListener('install', (e) => e.waitUntil(caches.open(VERSION).then((c) => c.addAll(FILES.map((f) => new Request(f, { cache: 'reload' })))).then(() => self.skipWaiting())));
 self.addEventListener('activate', (e) => e.waitUntil(caches.keys()

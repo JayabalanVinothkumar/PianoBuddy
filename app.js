@@ -3,6 +3,7 @@ import { parseSong, songToText, arrange, steps, bars, barLength, defaultTranspos
 import { importFile } from './importers.js';
 import { searchOnline, fetchSong } from './search.js';
 import { renderSheet } from './sheet.js';
+import { openListen } from './listen.js';
 import { Keyboard, keyGeometry, isBlack } from './keyboard.js';
 import { audio, now, playNote, click, silence, Listener } from './audio.js';
 import { Matcher } from './matcher.js';
@@ -519,7 +520,9 @@ function songBrowser(autofocus) {
   const drawTamil = (term) => tamil.replaceChildren(...(isTamil(term) ? [
     el('h3', { textContent: 'Tamil and Carnatic songs' }),
     el('p', { textContent: 'Film and modern Tamil songs are copyrighted, and the free online catalogue has none. You can still learn any Tamil song here: type it in Sa Ri Ga Ma (swara) notation from your notebook or a music book, or import a MIDI file you have. Notes then show as Sa Ri Ga Ma on the sheet and keyboard.' }),
-    el('div', { className: 'actions' }, button('Type a song in Sa Ri Ga Ma', () => { closeModal(); addSong(null, SWARA_TEMPLATE); }, 'primary'))] : []));
+    el('div', { className: 'actions' },
+      button('Type a song in Sa Ri Ga Ma', () => { closeModal(); addSong(null, SWARA_TEMPLATE); }, 'primary'),
+      button('Learn from YouTube', () => fromYoutube(input.value.trim())))] : []));
   let timer = 0, abort = null;
 
   const drawLocal = () => {
@@ -586,8 +589,13 @@ function library() {
   pause();
   open(el('h2', { textContent: 'Songs' }),
     ...songBrowser(false),
-    el('div', { className: 'actions' }, button('＋ Add a song', () => addSong(), 'primary')));
+    el('div', { className: 'actions' }, button('＋ Add a song', () => addSong(), 'primary'), button('▶ Learn from YouTube', () => fromYoutube())));
 }
+
+const fromYoutube = (term = '') => openListen({
+  el, button, open, listener, isOpen: () => !$('#sheetModal').hidden,
+  onText: (text) => { closeModal(); addSong(null, text); },
+}, term);
 
 const SWARA_TEMPLATE = `title: My Tamil song
 notation: swara
@@ -634,6 +642,7 @@ function addSong(existing, template) {
   };
   const actions = el('div', { className: 'actions' }, button('Save and play', saveIt, 'primary'),
     button('Import MIDI or MusicXML file', () => file.click()),
+    existing ? null : button('Learn from YouTube', () => fromYoutube()),
     existing ? null : button('Tamil / Carnatic template', () => { area.value = SWARA_TEMPLATE; msg.textContent = ''; }));
   if (existing) actions.append(button('Delete song', () => {
     open(el('h2', { textContent: 'Delete this song?' }), el('div', { className: 'actions' },

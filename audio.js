@@ -50,7 +50,7 @@ export function silence() {
 
 // ---------- microphone ----------
 export class Listener {
-  constructor() { this.stream = null; this.timer = null; this.onFrame = null; this.sensitivity = 1; this.a4 = 440; this.expect = []; }
+  constructor() { this.stream = null; this.timer = null; this.onFrame = null; this.sensitivity = 1; this.a4 = 440; this.minF = 60; this.maxF = 2200; this.expect = []; }
   get active() { return !!this.stream; }
 
   async start() {
@@ -90,7 +90,7 @@ export class Listener {
     this.prevLevel = level;
     const frame = { time: c.currentTime, level, loud, onsetAt: this.onsetAt, midi: null, cents: 0, chord: null };
     if (loud) {
-      const p = detectPitch(this.buf, c.sampleRate);
+      const p = detectPitch(this.buf, c.sampleRate, this.minF, this.maxF);
       if (p && p.clarity > 0.8) {
         const exact = midiOf(p.freq, this.a4), m = Math.round(exact);
         this.stable = m === this.last ? this.stable + 1 : 1;
